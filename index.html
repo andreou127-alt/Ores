@@ -89,6 +89,11 @@ input[type=text],input[type=date],input[type=time],input[type=number]{
 .notice{background:var(--danger-soft);color:var(--danger);border-radius:10px;padding:10px 12px;font-size:.9rem}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:.9rem;max-width:calc(100% - 32px);z-index:20}
 textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:10px;font-size:.8rem}
+details{border-top:1px solid var(--line);padding-top:12px}
+details>summary{cursor:pointer;font-weight:600;min-height:40px;display:flex;align-items:center}
+details .in{display:flex;flex-direction:column;gap:12px;margin-top:8px}
+.ok{color:var(--accent);font-weight:600}
+.err{color:var(--danger)}
 </style>
 </head>
 <body>
@@ -129,6 +134,21 @@ textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:
       <textarea id="exportBox" readonly></textarea>
     </div>
   </section>
+  <section class="card" aria-label="Google Sheets">
+    <h2>Αυτόματη αποστολή σε Google Sheets</h2>
+    <div class="sub" id="syncStatus"></div>
+    <details id="syncSetup">
+      <summary>Ρυθμίσεις σύνδεσης</summary>
+      <div class="in">
+        <div class="field"><label for="sheetUrl">Διεύθυνση Web App (από το Apps Script)</label><input type="text" id="sheetUrl" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></div>
+        <div class="field"><label for="sheetKey">Κωδικός</label><input type="text" id="sheetKey" autocomplete="off"></div>
+        <button class="ghost" id="syncSave">Αποθήκευση και δοκιμή σύνδεσης</button>
+        <button class="ghost" id="syncAll">Στείλε ξανά όλες τις εγγραφές</button>
+        <button class="ghost" id="copySetup">Αντιγραφή συνδέσμου για εργαζόμενο</button>
+        <input type="text" id="setupLink" readonly hidden aria-label="Σύνδεσμος για εργαζόμενο">
+      </div>
+    </details>
+  </section>
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
@@ -136,16 +156,17 @@ textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:
 (function(){
   var KEY='ores.v1', storageOk=true;
   var MONTHS=['Ιανουάριος','Φεβρουάριος','Μάρτιος','Απρίλιος','Μάιος','Ιούνιος','Ιούλιος','Αύγουστος','Σεπτέμβριος','Οκτώβριος','Νοέμβριος','Δεκέμβριος'];
-  var state={entries:[],active:null};
+  var state={entries:[],active:null,name:'',sheetUrl:'',sheetKey:'',outbox:[]};
   var now0=new Date();
   var view={y:now0.getFullYear(),m:now0.getMonth()};
   var editing=null, delArmed=false, cancelArmed=false, toastTimer=null;
 
   function load(){
-    try{ var s=localStorage.getItem(KEY); if(s){ var p=JSON.parse(s); state.entries=Array.isArray(p.entries)?p.entries:[]; state.active=p.active||null; state.name=p.name||''; } }
+    try{ var s=localStorage.getItem(KEY); if(s){ var p=JSON.parse(s); state.entries=Array.isArray(p.entries)?p.entries:[]; state.active=p.active||null; state.name=p.name||''; state.sheetUrl=p.sheetUrl||''; state.sheetKey=p.sheetKey||''; state.outbox=Array.isArray(p.outbox)?p.outbox:[]; } }
     catch(e){ storageOk=false; }
   }
-  function save(){
+  function save(){ saveRaw(); setTimeout(flush,0); }
+  function saveRaw(){
     try{ localStorage.setItem(KEY,JSON.stringify(state)); }catch(e){ storageOk=false; document.getElementById('notice').hidden=false; }
   }
   function $(id){return document.getElementById(id)}
@@ -314,18 +335,81 @@ textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:
 
   function renderAll(){ renderTimer(); renderMonth(); renderDays(); renderForm(); }
 
+  /* --- Google Sheets sync --- */
+  var flushing=false, lastErr='';
+  function newId(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,5); }
+  function dropOp(id){ state.outbox=state.outbox.filter(function(o){return o.id!==id}); }
+  function queueUpsert(e){
+    if(!state.sheetUrl) return;
+    dropOp(e.id);
+    state.outbox.push({op:'upsert',id:e.id,name:state.name||'',entry:{date:e.date,start:e.start,end:e.end,brk:e.brk||0,client:e.client||'',note:e.note||'',hours:+(dur(e)/60).toFixed(2)}});
+  }
+  function queueDelete(id){
+    if(!state.sheetUrl) return;
+    dropOp(id); state.outbox.push({op:'delete',id:id});
+  }
+  function okUrl(u){ return /^https:\/\/script\.google\.com\//.test(u); }
+  function updateSyncStatus(){
+    var el=$('syncStatus'); if(!el) return;
+    if(!state.sheetUrl){ el.className='sub'; el.textContent='Δεν έχει ρυθμιστεί ακόμα. Άνοιξε τις ρυθμίσεις σύνδεσης.'; return; }
+    var n=state.outbox.length, msg;
+    if(n===0){ el.className='ok'; msg='✓ Όλες οι εγγραφές έχουν σταλεί στο Google Sheets'; }
+    else { el.className='sub'; msg=n+(n===1?' εγγραφή περιμένει':' εγγραφές περιμένουν')+' αποστολή'+(lastErr?' ('+lastErr+')':''); }
+    if(!state.name) msg+=' · Γράψε το όνομά σου παραπάνω, για να φαίνεται στο φύλλο.';
+    el.textContent=msg;
+  }
+  function flush(){
+    if(flushing||!state.sheetUrl||!state.outbox.length||navigator.onLine===false){ updateSyncStatus(); return; }
+    flushing=true;
+    var op=state.outbox[0];
+    var body={key:state.sheetKey,op:op.op,id:op.id,name:op.name||state.name||''};
+    if(op.op==='upsert') body.entry=op.entry;
+    fetch(state.sheetUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)})
+      .then(function(r){return r.json()})
+      .then(function(j){
+        flushing=false;
+        if(j&&j.ok){ state.outbox.shift(); lastErr=''; saveRaw(); updateSyncStatus(); flush(); }
+        else { lastErr=(j&&j.error)||'σφάλμα'; updateSyncStatus(); }
+      })
+      .catch(function(){ flushing=false; lastErr='δεν υπάρχει σύνδεση'; updateSyncStatus(); });
+  }
+  function setupLinkText(){
+    return location.origin+location.pathname+'?sheet='+encodeURIComponent(state.sheetUrl)+'&key='+encodeURIComponent(state.sheetKey);
+  }
+
   /* --- events --- */
   document.addEventListener('click',function(ev){
     var t=ev.target.closest('button'); if(!t) return;
     var id=t.id;
+    if(id==='syncSave'){
+      var u=$('sheetUrl').value.trim(), k=$('sheetKey').value.trim();
+      if(!okUrl(u)){ toast('Η διεύθυνση πρέπει να ξεκινά με https://script.google.com/'); return; }
+      state.sheetUrl=u; state.sheetKey=k; saveRaw(); updateSyncStatus();
+      fetch(u+(u.indexOf('?')<0?'?':'&')+'key='+encodeURIComponent(k)).then(function(r){return r.json()}).then(function(j){
+        if(j&&j.ok){ toast('Συνδέθηκε με το Google Sheets'); flush(); }
+        else toast('Δεν δούλεψε: '+((j&&j.error)||'άγνωστο σφάλμα'));
+      }).catch(function(){ toast('Δεν έγινε σύνδεση. Έλεγξε τη διεύθυνση και το ίντερνετ.'); });
+      return;
+    }
+    if(id==='syncAll'){
+      if(!state.sheetUrl){ toast('Συνδέσου πρώτα με το Google Sheets'); return; }
+      state.entries.forEach(queueUpsert); save(); updateSyncStatus(); toast('Στέλνω '+state.entries.length+' εγγραφές…'); return;
+    }
+    if(id==='copySetup'){
+      if(!state.sheetUrl){ toast('Συνδέσου πρώτα με το Google Sheets'); return; }
+      var link=setupLinkText(), box=$('setupLink'); box.value=link;
+      function manual2(){ box.hidden=false; box.focus(); box.select(); toast('Αντίγραψε τον σύνδεσμο από το πεδίο'); }
+      try{ navigator.clipboard.writeText(link).then(function(){toast('Αντιγράφηκε. Στείλ’ τον στον εργαζόμενο.')},manual2); }catch(err){ manual2(); }
+      return;
+    }
     if(id==='startBtn'){
       var c=$('clientInput').value.trim();
       state.active={client:c,startTs:Date.now()}; cancelArmed=false; save(); renderTimer(); return;
     }
     if(id==='endBtn'){
       var a=state.active, s=new Date(a.startTs), n=new Date();
-      var e={id:Date.now().toString(36),date:dstr(s),start:hhmm(s),end:hhmm(n),brk:0,client:a.client||'',note:''};
-      state.entries.push(e); state.active=null; cancelArmed=false;
+      var e={id:newId(),date:dstr(s),start:hhmm(s),end:hhmm(n),brk:0,client:a.client||'',note:''};
+      state.entries.push(e); queueUpsert(e); state.active=null; cancelArmed=false;
       view={y:s.getFullYear(),m:s.getMonth()};
       save(); renderAll(); toast('Αποθηκεύτηκε: '+hm(dur(e))+' ώρες'); return;
     }
@@ -337,7 +421,7 @@ textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:
     if(id==='next'){ view.m++; if(view.m>11){view.m=0;view.y++} renderMonth(); renderDays(); return; }
     if(id==='addBtn'){
       var d=new Date(), inView=(view.y===d.getFullYear()&&view.m===d.getMonth());
-      openForm({id:Date.now().toString(36),exists:false,date:inView?dstr(d):(view.y+'-'+pad(view.m+1)+'-01'),start:'',end:'',brk:0,client:'',note:''});
+      openForm({id:newId(),exists:false,date:inView?dstr(d):(view.y+'-'+pad(view.m+1)+'-01'),start:'',end:'',brk:0,client:'',note:''});
       return;
     }
     if(t.dataset.edit){
@@ -352,12 +436,13 @@ textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:
       var rec={id:e2.id,date:e2.date,start:e2.start,end:e2.end,brk:e2.brk,client:e2.client,note:e2.note};
       var idx=-1; state.entries.forEach(function(x,i){if(x.id===rec.id)idx=i});
       if(idx>=0) state.entries[idx]=rec; else state.entries.push(rec);
+      queueUpsert(rec);
       var pd=parseDate(rec.date); view={y:pd.getFullYear(),m:pd.getMonth()};
       editing=null; save(); renderAll(); toast('Αποθηκεύτηκε'); return;
     }
     if(id==='fDel'){
       if(!delArmed){delArmed=true;renderForm();return}
-      state.entries=state.entries.filter(function(x){return x.id!==editing.id});
+      state.entries=state.entries.filter(function(x){return x.id!==editing.id}); queueDelete(editing.id);
       editing=null; delArmed=false; save(); renderAll(); toast('Διαγράφηκε'); return;
     }
     if(id==='copyBtn'){
@@ -386,15 +471,23 @@ textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:
     }
   });
   document.addEventListener('input',function(ev){
-    if(ev.target.id==='myName'){ state.name=ev.target.value.trim(); save(); updateWa(); return; }
+    if(ev.target.id==='myName'){ state.name=ev.target.value.trim(); saveRaw(); updateWa(); updateSyncStatus(); return; }
     if(/^f(Start|End|Brk)$/.test(ev.target.id)) updatePreview();
   });
   document.addEventListener('visibilitychange',tick);
 
   load();
+  try{
+    var q=new URLSearchParams(location.search), su=q.get('sheet');
+    if(su&&okUrl(su)){ state.sheetUrl=su; state.sheetKey=q.get('key')||''; saveRaw(); }
+    if(q.has('sheet')||q.has('key')) history.replaceState(null,'',location.pathname);
+  }catch(e){}
   if(!storageOk) $('notice').hidden=false;
   renderAll();
   $('myName').value=state.name||''; updateWa();
+  $('sheetUrl').value=state.sheetUrl; $('sheetKey').value=state.sheetKey; updateSyncStatus(); flush();
+  window.addEventListener('online',flush);
+  setInterval(function(){ if(state.outbox.length) flush(); },60000);
   setInterval(tick,1000);
 })();
 </script>
