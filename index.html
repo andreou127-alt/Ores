@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ώρες Εργασίας</title>
+<meta name="theme-color" content="#1B6B42">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ώρες">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one column, thumb-first. Timer card on top, month summary, then day-by-day log. */
+:root{
+  --bg:#EEF2EE; --surface:#FFFFFF; --surface2:#E4EBE5; --line:#D3DCD4;
+  --fg:#15211A; --muted:#58675D; --accent:#1B6B42; --accent-fg:#FFFFFF;
+  --accent-soft:#DCEBE0; --danger:#B3261E; --danger-soft:#F8DEDB;
+  --font:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E1511; --surface:#17211A; --surface2:#1F2B23; --line:#2B382F;
+    --fg:#E8F0EA; --muted:#9BAAA0; --accent:#5CC48B; --accent-fg:#08210F;
+    --accent-soft:#1D3526; --danger:#F2867E; --danger-soft:#3A1F1D; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E1511; --surface:#17211A; --surface2:#1F2B23; --line:#2B382F;
+  --fg:#E8F0EA; --muted:#9BAAA0; --accent:#5CC48B; --accent-fg:#08210F;
+  --accent-soft:#1D3526; --danger:#F2867E; --danger-soft:#3A1F1D; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  background:var(--bg); color:var(--fg); font-family:var(--font); font-size:16px; line-height:1.45;
+  padding-top:calc(20px + env(safe-area-inset-top,0px));padding-bottom:calc(56px + env(safe-area-inset-bottom,0px));margin:0;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+.wrap{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:1.5rem;font-weight:700;letter-spacing:-.01em;margin:0}
+h2{font-size:.8rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0}
+.num{font-variant-numeric:tabular-nums}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:14px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:12px;min-height:48px;padding:0 18px;font-weight:600}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.primary{background:var(--accent);color:var(--accent-fg);width:100%;min-height:56px;font-size:1.1rem}
+.ghost{background:var(--surface2);color:var(--fg)}
+.danger{background:var(--danger-soft);color:var(--danger)}
+a.btn{display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;border-radius:12px;min-height:48px;padding:0 18px;font-weight:600;background:var(--accent);color:var(--accent-fg)}
+.link{background:none;color:var(--muted);min-height:40px;padding:0 8px;font-weight:500;text-decoration:underline}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field label{font-size:.8rem;font-weight:600;color:var(--muted)}
+input[type=text],input[type=date],input[type=time],input[type=number]{
+  width:100%;min-height:48px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);
+}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>*{flex:1 1 140px;min-width:0}
+.pill{display:inline-flex;align-items:center;gap:8px;font-size:.8rem;font-weight:600;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:4px 12px;align-self:flex-start}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
+.timer{font-size:3rem;font-weight:700;letter-spacing:-.02em;line-height:1}
+.sub{color:var(--muted);font-size:.9rem}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.nav button{width:48px;padding:0;font-size:1.3rem}
+.nav button[disabled]{opacity:.35;cursor:default}
+.nav .mname{font-weight:700;font-size:1.1rem}
+.stats{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:10px}
+.stat{background:var(--bg);border-radius:10px;padding:10px 12px;min-width:0}
+.stat b{display:block;font-size:1.5rem;line-height:1.1;font-weight:700}
+.stat span{font-size:.75rem;color:var(--muted)}
+.stat.main b{color:var(--accent);font-size:1.9rem}
+.clients{display:flex;flex-direction:column;gap:6px}
+.clients div{display:flex;justify-content:space-between;gap:10px;font-size:.95rem;border-top:1px solid var(--line);padding-top:6px}
+.day{display:flex;flex-direction:column;gap:2px}
+.dayh{display:flex;justify-content:space-between;gap:10px;align-items:baseline;padding:6px 2px;border-bottom:2px solid var(--line)}
+.dayh b{text-transform:capitalize}
+.dayh span{font-weight:700}
+.ent{display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;text-align:left;background:none;border-radius:8px;min-height:52px;padding:6px 8px;font-weight:400;border-bottom:1px solid var(--line);border-radius:0}
+.ent .t{font-weight:600}
+.ent .c{color:var(--muted);font-size:.9rem;overflow-wrap:anywhere}
+.ent .d{font-weight:600;white-space:nowrap}
+.empty{text-align:center;color:var(--muted);padding:18px 8px}
+.empty b{display:block;color:var(--fg);margin-bottom:4px}
+.notice{background:var(--danger-soft);color:var(--danger);border-radius:10px;padding:10px 12px;font-size:.9rem}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:.9rem;max-width:calc(100% - 32px);z-index:20}
+textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:10px;font-size:.8rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Ώρες Εργασίας</h1>
+  <div id="notice" class="notice" hidden>Η αποθήκευση δεν δουλεύει σε αυτό το πρόγραμμα περιήγησης. Οι ώρες θα χαθούν όταν κλείσεις τη σελίδα.</div>
+
+  <section class="card" id="timerCard" aria-label="Χρονόμετρο"></section>
+
+  <section class="card" aria-label="Σύνοψη μήνα">
+    <div class="nav">
+      <button class="ghost" id="prev" aria-label="Προηγούμενος μήνας">‹</button>
+      <div class="mname num" id="mname"></div>
+      <button class="ghost" id="next" aria-label="Επόμενος μήνας">›</button>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div id="clientBox" hidden>
+      <h2 style="margin-bottom:8px">Ανά πελάτη</h2>
+      <div class="clients" id="clients"></div>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Εγγραφές">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <h2>Ημέρες</h2>
+      <button class="ghost" id="addBtn" style="min-height:40px;padding:0 14px">+ Χειροκίνητη εγγραφή</button>
+    </div>
+    <div id="formBox" hidden></div>
+    <div id="days"></div>
+  </section>
+
+  <section class="card" aria-label="Εξαγωγή">
+    <div class="field"><label for="myName">Το όνομά σου (μπαίνει στο μήνυμα)</label><input type="text" id="myName" autocomplete="name" placeholder="π.χ. Γιάννης"></div>
+    <a class="btn" id="waBtn" target="_blank" rel="noopener" href="https://wa.me/">Στείλε τον μήνα στο WhatsApp</a>
+    <button class="ghost" id="copyBtn">Αντιγραφή του μήνα για Excel / Google Sheets</button>
+    <div id="exportWrap" hidden>
+      <div class="sub" style="margin-bottom:6px">Επίλεξε το κείμενο, αντίγραψέ το και επικόλλησέ το στο φύλλο σου.</div>
+      <textarea id="exportBox" readonly></textarea>
+    </div>
+  </section>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(function(){
+  var KEY='ores.v1', storageOk=true;
+  var MONTHS=['Ιανουάριος','Φεβρουάριος','Μάρτιος','Απρίλιος','Μάιος','Ιούνιος','Ιούλιος','Αύγουστος','Σεπτέμβριος','Οκτώβριος','Νοέμβριος','Δεκέμβριος'];
+  var state={entries:[],active:null};
+  var now0=new Date();
+  var view={y:now0.getFullYear(),m:now0.getMonth()};
+  var editing=null, delArmed=false, cancelArmed=false, toastTimer=null;
+
+  function load(){
+    try{ var s=localStorage.getItem(KEY); if(s){ var p=JSON.parse(s); state.entries=Array.isArray(p.entries)?p.entries:[]; state.active=p.active||null; state.name=p.name||''; } }
+    catch(e){ storageOk=false; }
+  }
+  function save(){
+    try{ localStorage.setItem(KEY,JSON.stringify(state)); }catch(e){ storageOk=false; document.getElementById('notice').hidden=false; }
+  }
+  function $(id){return document.getElementById(id)}
+  function pad(n){return (n<10?'0':'')+n}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  function dstr(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+  function hhmm(d){return pad(d.getHours())+':'+pad(d.getMinutes())}
+  function toMin(t){var p=String(t||'').split(':');return (+p[0])*60+(+p[1]||0)}
+  function dur(e){
+    if(!e.start||!e.end) return 0;
+    var m=((toMin(e.end)-toMin(e.start)+1440)%1440)-(+e.brk||0);
+    return m>0?m:0;
+  }
+  function hm(min){return Math.floor(min/60)+':'+pad(min%60)}
+  function dec(min){return (min/60).toFixed(2).replace('.',',')}
+  function toast(msg){
+    var t=$('toast'); t.textContent=msg; t.hidden=false;
+    clearTimeout(toastTimer); toastTimer=setTimeout(function(){t.hidden=true},2600);
+  }
+  function parseDate(s){var p=s.split('-').map(Number);return new Date(p[0],p[1]-1,p[2])}
+  function dayLabel(s){
+    var d=parseDate(s);
+    return d.toLocaleDateString('el-GR',{weekday:'long'})+' '+pad(d.getDate())+'/'+pad(d.getMonth()+1);
+  }
+  function clientNames(){
+    var seen={},out=[];
+    state.entries.slice().reverse().forEach(function(e){ if(e.client&&!seen[e.client]){seen[e.client]=1;out.push(e.client)} });
+    return out;
+  }
+  function monthEntries(){
+    var pre=view.y+'-'+pad(view.m+1)+'-';
+    return state.entries.filter(function(e){return e.date&&e.date.indexOf(pre)===0});
+  }
+  function clock(ms){
+    var s=Math.max(0,Math.floor(ms/1000));
+    return pad(Math.floor(s/3600))+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60);
+  }
+
+  /* --- timer card --- */
+  function renderTimer(){
+    var box=$('timerCard'), a=state.active;
+    var opts=clientNames().map(function(n){return '<option value="'+esc(n)+'">'}).join('');
+    if(!a){
+      box.innerHTML=
+        '<h2>Νέα δουλειά</h2>'+
+        '<div class="field"><label for="clientInput">Πελάτης ή τοποθεσία</label>'+
+        '<input type="text" id="clientInput" list="clientList" placeholder="π.χ. Πολυκατοικία Κορίνθου 12" autocomplete="off">'+
+        '<datalist id="clientList">'+opts+'</datalist></div>'+
+        '<button class="primary" id="startBtn">Έναρξη</button>';
+    } else {
+      var s=new Date(a.startTs);
+      box.innerHTML=
+        '<span class="pill"><i class="dot"></i>Σε εξέλιξη</span>'+
+        '<div class="timer num" id="timerText">'+clock(Date.now()-a.startTs)+'</div>'+
+        '<div>'+(a.client?'<b>'+esc(a.client)+'</b><br>':'')+'<span class="sub">Ξεκίνησε στις <span class="num">'+hhmm(s)+'</span></span></div>'+
+        '<div class="field"><label for="startAdjust">Ξέχασες να πατήσεις έναρξη; Άλλαξε την ώρα</label>'+
+        '<input type="time" id="startAdjust" value="'+hhmm(s)+'"></div>'+
+        '<button class="primary" id="endBtn">Λήξη</button>'+
+        '<button class="link" id="cancelBtn">'+(cancelArmed?'Πάτα ξανά για ακύρωση χωρίς αποθήκευση':'Ακύρωση χωρίς αποθήκευση')+'</button>';
+    }
+  }
+  function tick(){
+    var el=$('timerText');
+    if(el&&state.active) el.textContent=clock(Date.now()-state.active.startTs);
+  }
+
+  /* --- month summary --- */
+  function renderMonth(){
+    $('mname').textContent=MONTHS[view.m]+' '+view.y;
+    var isCur=(view.y===now0.getFullYear()&&view.m===now0.getMonth())||(view.y>now0.getFullYear())||(view.y===now0.getFullYear()&&view.m>=now0.getMonth());
+    $('next').disabled=isCur;
+    var es=monthEntries(), total=0, days={}, per={};
+    es.forEach(function(e){
+      var d=dur(e); total+=d; days[e.date]=1;
+      var c=e.client||'Χωρίς όνομα'; per[c]=(per[c]||0)+d;
+    });
+    var nd=Object.keys(days).length;
+    $('stats').innerHTML=
+      '<div class="stat main"><b class="num">'+hm(total)+'</b><span>ώρες ('+dec(total)+')</span></div>'+
+      '<div class="stat"><b class="num">'+nd+'</b><span>ημέρες</span></div>'+
+      '<div class="stat"><b class="num">'+(nd?dec(Math.round(total/nd)):'–')+'</b><span>ώρες / ημέρα</span></div>';
+    var names=Object.keys(per).sort(function(a,b){return per[b]-per[a]});
+    $('clientBox').hidden=names.length<1;
+    $('clients').innerHTML=names.map(function(n){
+      return '<div><span>'+esc(n)+'</span><b class="num">'+hm(per[n])+' <span class="sub">('+dec(per[n])+')</span></b></div>';
+    }).join('');
+  }
+
+  /* --- days list --- */
+  function updateWa(){
+    var a=$('waBtn'); if(!a) return;
+    var es=monthEntries().sort(function(x,y){return x.date<y.date?-1:x.date>y.date?1:toMin(x.start)-toMin(y.start)});
+    var lines=['Ώρες'+(state.name?' – '+state.name:'')+' – '+MONTHS[view.m]+' '+view.y], tot=0;
+    es.forEach(function(e){
+      var p=e.date.split('-'); tot+=dur(e);
+      lines.push(p[2]+'/'+p[1]+' '+e.start+'–'+e.end+(e.brk?' (−'+e.brk+' λ)':'')+(e.client?' '+e.client:'')+' = '+hm(dur(e)));
+    });
+    lines.push('Σύνολο: '+hm(tot)+' ('+dec(tot)+' ώρες)');
+    a.href='https://wa.me/?text='+encodeURIComponent(lines.join('\n'));
+  }
+  function renderDays(){
+    updateWa();
+    var es=monthEntries();
+    if(!es.length){
+      $('days').innerHTML='<div class="empty"><b>Καμία εγγραφή αυτόν τον μήνα</b>Πάτα «Έναρξη» όταν ξεκινάς δουλειά και «Λήξη» όταν τελειώνεις.</div>';
+      return;
+    }
+    var by={};
+    es.forEach(function(e){(by[e.date]=by[e.date]||[]).push(e)});
+    var dates=Object.keys(by).sort().reverse();
+    $('days').innerHTML=dates.map(function(d){
+      var list=by[d].slice().sort(function(a,b){return toMin(a.start)-toMin(b.start)});
+      var tot=list.reduce(function(s,e){return s+dur(e)},0);
+      return '<div class="day"><div class="dayh"><b>'+esc(dayLabel(d))+'</b><span class="num">'+hm(tot)+'</span></div>'+
+        list.map(function(e){
+          return '<button class="ent" data-edit="'+esc(e.id)+'"><span><span class="t num">'+esc(e.start)+'–'+esc(e.end)+'</span>'+
+            (e.brk?' <span class="sub num">(−'+e.brk+' λ)</span>':'')+
+            '<br><span class="c">'+esc(e.client||'Χωρίς όνομα')+(e.note?' · '+esc(e.note):'')+'</span></span>'+
+            '<span class="d num">'+hm(dur(e))+'</span></button>';
+        }).join('')+'</div>';
+    }).join('');
+  }
+
+  /* --- edit / add form --- */
+  function renderForm(){
+    var box=$('formBox');
+    if(!editing){ box.hidden=true; box.innerHTML=''; return; }
+    var e=editing, isNew=!e.exists;
+    var opts=clientNames().map(function(n){return '<option value="'+esc(n)+'">'}).join('');
+    box.hidden=false;
+    box.innerHTML=
+      '<div class="card" style="background:var(--bg)">'+
+      '<h2>'+(isNew?'Νέα εγγραφή':'Διόρθωση εγγραφής')+'</h2>'+
+      '<div class="row"><div class="field"><label for="fDate">Ημερομηνία</label><input type="date" id="fDate" value="'+esc(e.date)+'"></div>'+
+      '<div class="field"><label for="fBrk">Διάλειμμα (λεπτά)</label><input type="number" id="fBrk" min="0" step="5" inputmode="numeric" value="'+esc(e.brk||0)+'"></div></div>'+
+      '<div class="row"><div class="field"><label for="fStart">Έναρξη</label><input type="time" id="fStart" value="'+esc(e.start)+'"></div>'+
+      '<div class="field"><label for="fEnd">Λήξη</label><input type="time" id="fEnd" value="'+esc(e.end)+'"></div></div>'+
+      '<div class="field"><label for="fClient">Πελάτης ή τοποθεσία</label><input type="text" id="fClient" list="fClientList" autocomplete="off" value="'+esc(e.client)+'"><datalist id="fClientList">'+opts+'</datalist></div>'+
+      '<div class="field"><label for="fNote">Σημείωση</label><input type="text" id="fNote" value="'+esc(e.note)+'"></div>'+
+      '<div class="sub num" id="fPreview"></div>'+
+      '<div class="row"><button class="primary" id="fSave" style="min-height:48px;font-size:1rem">Αποθήκευση</button>'+
+      '<button class="ghost" id="fCancel">Άκυρο</button></div>'+
+      (isNew?'':'<button class="danger" id="fDel">'+(delArmed?'Πάτα ξανά για διαγραφή':'Διαγραφή εγγραφής')+'</button>')+
+      '</div>';
+    updatePreview();
+  }
+  function readForm(){
+    return {
+      id:editing.id, exists:editing.exists,
+      date:$('fDate').value, start:$('fStart').value, end:$('fEnd').value,
+      brk:Math.max(0,parseInt($('fBrk').value,10)||0),
+      client:$('fClient').value.trim(), note:$('fNote').value.trim()
+    };
+  }
+  function updatePreview(){
+    var p=$('fPreview'); if(!p) return;
+    var e=readForm();
+    p.textContent=(e.start&&e.end)?('Σύνολο: '+hm(dur(e))+' ώρες ('+dec(dur(e))+')'):'';
+  }
+  function openForm(e){
+    delArmed=false;
+    editing=e;
+    renderForm();
+    $('formBox').scrollIntoView({block:'nearest',behavior:'smooth'});
+  }
+
+  function renderAll(){ renderTimer(); renderMonth(); renderDays(); renderForm(); }
+
+  /* --- events --- */
+  document.addEventListener('click',function(ev){
+    var t=ev.target.closest('button'); if(!t) return;
+    var id=t.id;
+    if(id==='startBtn'){
+      var c=$('clientInput').value.trim();
+      state.active={client:c,startTs:Date.now()}; cancelArmed=false; save(); renderTimer(); return;
+    }
+    if(id==='endBtn'){
+      var a=state.active, s=new Date(a.startTs), n=new Date();
+      var e={id:Date.now().toString(36),date:dstr(s),start:hhmm(s),end:hhmm(n),brk:0,client:a.client||'',note:''};
+      state.entries.push(e); state.active=null; cancelArmed=false;
+      view={y:s.getFullYear(),m:s.getMonth()};
+      save(); renderAll(); toast('Αποθηκεύτηκε: '+hm(dur(e))+' ώρες'); return;
+    }
+    if(id==='cancelBtn'){
+      if(!cancelArmed){cancelArmed=true;renderTimer();return}
+      state.active=null; cancelArmed=false; save(); renderTimer(); return;
+    }
+    if(id==='prev'){ view.m--; if(view.m<0){view.m=11;view.y--} renderMonth(); renderDays(); return; }
+    if(id==='next'){ view.m++; if(view.m>11){view.m=0;view.y++} renderMonth(); renderDays(); return; }
+    if(id==='addBtn'){
+      var d=new Date(), inView=(view.y===d.getFullYear()&&view.m===d.getMonth());
+      openForm({id:Date.now().toString(36),exists:false,date:inView?dstr(d):(view.y+'-'+pad(view.m+1)+'-01'),start:'',end:'',brk:0,client:'',note:''});
+      return;
+    }
+    if(t.dataset.edit){
+      var f=state.entries.filter(function(x){return x.id===t.dataset.edit})[0];
+      if(f) openForm({id:f.id,exists:true,date:f.date,start:f.start,end:f.end,brk:f.brk||0,client:f.client||'',note:f.note||''});
+      return;
+    }
+    if(id==='fCancel'){ editing=null; renderForm(); return; }
+    if(id==='fSave'){
+      var e2=readForm();
+      if(!e2.date||!e2.start||!e2.end){ toast('Συμπλήρωσε ημερομηνία, έναρξη και λήξη'); return; }
+      var rec={id:e2.id,date:e2.date,start:e2.start,end:e2.end,brk:e2.brk,client:e2.client,note:e2.note};
+      var idx=-1; state.entries.forEach(function(x,i){if(x.id===rec.id)idx=i});
+      if(idx>=0) state.entries[idx]=rec; else state.entries.push(rec);
+      var pd=parseDate(rec.date); view={y:pd.getFullYear(),m:pd.getMonth()};
+      editing=null; save(); renderAll(); toast('Αποθηκεύτηκε'); return;
+    }
+    if(id==='fDel'){
+      if(!delArmed){delArmed=true;renderForm();return}
+      state.entries=state.entries.filter(function(x){return x.id!==editing.id});
+      editing=null; delArmed=false; save(); renderAll(); toast('Διαγράφηκε'); return;
+    }
+    if(id==='copyBtn'){
+      var es=monthEntries().sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:toMin(a.start)-toMin(b.start)});
+      if(!es.length){ toast('Δεν υπάρχουν εγγραφές αυτόν τον μήνα'); return; }
+      var lines=['Ημερομηνία\tΗμέρα\tΠελάτης\tΈναρξη\tΛήξη\tΔιάλειμμα (λεπτά)\tΏρες'];
+      es.forEach(function(e){
+        var p=e.date.split('-');
+        lines.push([p[2]+'/'+p[1]+'/'+p[0], parseDate(e.date).toLocaleDateString('el-GR',{weekday:'long'}), (e.client||'').replace(/\t/g,' '), e.start, e.end, e.brk||0, dec(dur(e))].join('\t'));
+      });
+      var text=lines.join('\n');
+      var box=$('exportBox'); box.value=text;
+      function manual(){ $('exportWrap').hidden=false; box.focus(); box.select(); }
+      try{
+        navigator.clipboard.writeText(text).then(function(){toast('Αντιγράφηκε. Επικόλλησέ το στο Excel ή στο Sheets.')},manual);
+      }catch(err){ manual(); }
+      return;
+    }
+  });
+  document.addEventListener('change',function(ev){
+    if(ev.target.id==='startAdjust' && state.active){
+      var v=ev.target.value; if(!v) return;
+      var d=new Date(); d.setHours(+v.split(':')[0],+v.split(':')[1],0,0);
+      if(d.getTime()>Date.now()) d.setDate(d.getDate()-1);
+      state.active.startTs=d.getTime(); save(); renderTimer();
+    }
+  });
+  document.addEventListener('input',function(ev){
+    if(ev.target.id==='myName'){ state.name=ev.target.value.trim(); save(); updateWa(); return; }
+    if(/^f(Start|End|Brk)$/.test(ev.target.id)) updatePreview();
+  });
+  document.addEventListener('visibilitychange',tick);
+
+  load();
+  if(!storageOk) $('notice').hidden=false;
+  renderAll();
+  $('myName').value=state.name||''; updateWa();
+  setInterval(tick,1000);
+})();
+</script>
+<script>
+if('serviceWorker' in navigator){ window.addEventListener('load',function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); }); }
+</script>
+</body>
+</html>
